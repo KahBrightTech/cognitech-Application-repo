@@ -1,0 +1,41 @@
+# Deploys the Kustomize overlays (dev and prod) as an ApplicationSet.
+# Use this OR application-helm.yaml, not both.
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: nova
+  namespace: argocd
+spec:
+  generators:
+    - list:
+        elements:
+          - env: dev
+            namespace: nova-dev
+            autoSync: "true"
+          - env: prod
+            namespace: nova
+            autoSync: "false"   # prod is synced manually from the Argo CD UI/CLI
+  template:
+    metadata:
+      name: nova-{{env}}
+    spec:
+      project: nova
+      source:
+        repoURL: https://github.com/KahBrightTech/cognitech-Application-repo.git
+        targetRevision: main
+        path: Nova/deploy/manual/kustomize/overlays/{{env}}
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: "{{namespace}}"
+      syncPolicy:
+        syncOptions:
+          - CreateNamespace=true
+          - ServerSideApply=true
+  templatePatch: |
+    {{- if eq .autoSync "true" }}
+    spec:
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+    {{- end }}

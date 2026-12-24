@@ -1,0 +1,17 @@
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: nova
+  namespace: argocd
+spec:
+  description: NOVA assistant
+  sourceRepos:
+    - https://github.com/KahBrightTech/cognitech-Application-repo.git
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: nova
+    - server: https://kubernetes.default.svc
+      namespace: nova-dev
+  clusterResourceWhitelist:
+    - group: ""
+      kind: Namespace

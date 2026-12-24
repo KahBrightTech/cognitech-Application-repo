@@ -1,0 +1,23 @@
+# Deploys the plain manifests. Use only if you prefer raw YAML over Helm/Kustomize.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: nova-kubectl
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: nova
+  source:
+    repoURL: https://github.com/KahBrightTech/cognitech-Application-repo.git
+    targetRevision: main
+    path: Nova/deploy/manual/kubectl
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: nova
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - ServerSideApply=true
