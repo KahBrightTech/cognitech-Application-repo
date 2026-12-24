@@ -1,0 +1,48 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: nova-dev
+resources:
+  - ../../base
+images:
+  - name: nova-backend
+    newName: 533267408704.dkr.ecr.us-east-1.amazonaws.com/cdk-hnb659fds-container-assets-533267408704-us-east-1
+    newTag: nova-backend-latest
+  - name: nova-frontend
+    newName: 533267408704.dkr.ecr.us-east-1.amazonaws.com/cdk-hnb659fds-container-assets-533267408704-us-east-1
+    newTag: nova-frontend-latest
+patches:
+  - target: {kind: Deployment}
+    patch: |-
+      - op: replace
+        path: /spec/replicas
+        value: 1
+  - target: {kind: Namespace, name: nova}
+    patch: |-
+      - op: replace
+        path: /metadata/name
+        value: nova-dev
+  - target: {kind: HorizontalPodAutoscaler}
+    patch: |-
+      - op: replace
+        path: /spec/minReplicas
+        value: 1
+  - target: {kind: PodDisruptionBudget}
+    patch: |-
+      - op: replace
+        path: /spec/minAvailable
+        value: 0
+  - target: {kind: ConfigMap, name: nova-backend-config}
+    patch: |-
+      - op: replace
+        path: /data/NOVA_ALLOWED_ORIGINS
+        value: "https://nova-dev.example.com"
+  - target: {kind: Gateway}
+    patch: |-
+      - op: replace
+        path: /spec/listeners/0/hostname
+        value: nova-dev.example.com
+  - target: {kind: HTTPRoute}
+    patch: |-
+      - op: replace
+        path: /spec/hostnames/0
+        value: nova-dev.example.com

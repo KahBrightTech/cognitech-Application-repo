@@ -1,0 +1,66 @@
+# NOVA on EKS
+
+Three equivalent ways to deploy NOVA, plus Argo CD definitions. All of them create the same things:
+backend + frontend Deployments/Services, a Gateway API `Gateway` + `HTTPRoute`, a `SecretProviderClass`
+(AWS Secrets Manager), ServiceAccount (IRSA), ConfigMap, HPAs, PDBs and NetworkPolicies.
+
+```text
+deploy/
+├── manual/
+│   ├── kubectl/      # plain YAML       -> kubectl apply -f
+│   ├── kustomize/    # base + dev/prod  -> kubectl apply -k
+│   └── helm/nova/    # Helm chart       -> helm upgrade --install
+└── argocd/           # AppProject + Applications (helm / kustomize / kubectl)
+```
+
+## Cluster prerequisites
+
+1. **Gateway API CRDs** and a controller. The manifests use `gatewayClassName: aws-alb`
+   (AWS Load Balancer Controller with Gateway API enabled); change it to your GatewayClass.
+2. **Secrets Store CSI Driver** and the **AWS provider (ASCP)**, with `syncSecret.enabled=true`.
+3. **IAM role for the backend** (IRSA or Pod Identity) allowing `secretsmanager:GetSecretValue` on the secret.
+   Update the role ARN in the ServiceAccount (`eks.amazonaws.com/role-arn`).
+4. **Secrets Manager secret** `nova/backend` holding JSON, e.g. `{"API_KEY": "..."}`.
+5. Nodes can pull from the ECR repository used by the CI workflow
+   (`nova-backend-<tag>` / `nova-frontend-<tag>`).
+
+Placeholders to edit: host `nova.example.com`, IRSA role ARN, secret name/region, image tags.
+
+The frontend nginx proxies `/api` to `http://backend:8000`, so the backend Service must stay named `backend`.
+The HTTPRoute also routes `/api` straight to the backend.
+
+## kubectl
+
+```powershell
+kubectl apply -f deploy/manual/kubectl
+```
+
+## Kustomize
+
+```powershell
+kubectl apply -k deploy/manual/kustomize/overlays/dev    # namespace nova-dev
+kubectl apply -k deploy/manual/kustomize/overlays/prod   # namespace nova, pinned image tags
+```
+
+## Helm
+
+```powershell
+helm upgrade --install nova deploy/manual/helm/nova -n nova --create-namespace `
+  --set host=nova.example.com --set config.allowedOrigins=https://nova.example.com
+```
+
+Use an existing shared Gateway instead of creating one: `--set gateway.create=false --set gateway.name=<name> --set gateway.parentNamespace=<ns>`.
+
+## Argo CD
+
+```powershell
+kubectl apply -f deploy/argocd/project.yaml
+kubectl apply -f deploy/argocd/application-helm.yaml        # pick ONE of these three
+# kubectl apply -f deploy/argocd/application-kustomize.yaml # ApplicationSet: dev (auto) + prod (manual)
+# kubectl apply -f deploy/argocd/application-kubectl.yaml
+```
+
+## CloudFront
+
+Point a CloudFront origin at the Gateway's load balancer DNS name, send `/api/*` with caching disabled and all
+HTTP methods allowed, and set `NOVA_ALLOWED_ORIGINS` to the CloudFront URL.

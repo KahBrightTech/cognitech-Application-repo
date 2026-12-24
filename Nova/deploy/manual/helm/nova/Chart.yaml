@@ -1,0 +1,6 @@
+apiVersion: v2
+name: nova
+description: NOVA assistant (FastAPI backend + React/nginx frontend) exposed via Gateway API, with AWS Secrets Manager via the Secrets Store CSI driver
+type: application
+version: 0.1.0
+appVersion: "1.0.0"

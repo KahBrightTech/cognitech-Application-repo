@@ -1,0 +1,48 @@
+# Requires the Gateway API CRDs and a Gateway controller (e.g. AWS Load Balancer Controller
+# with Gateway API enabled). Set gatewayClassName to the GatewayClass installed on your cluster.
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: nova-gateway
+  namespace: nova
+  labels:
+    app.kubernetes.io/part-of: nova
+spec:
+  gatewayClassName: aws-alb
+  listeners:
+    - name: http
+      protocol: HTTP
+      port: 80
+      hostname: nova.example.com
+      allowedRoutes:
+        namespaces:
+          from: Same
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: nova
+  namespace: nova
+  labels:
+    app.kubernetes.io/part-of: nova
+spec:
+  parentRefs:
+    - name: nova-gateway
+      sectionName: http
+  hostnames:
+    - nova.example.com
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /api
+      backendRefs:
+        - name: backend
+          port: 8000
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: frontend
+          port: 80

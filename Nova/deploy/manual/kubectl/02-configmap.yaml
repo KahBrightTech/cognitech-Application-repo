@@ -1,0 +1,11 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: nova-backend-config
+  namespace: nova
+  labels:
+    app.kubernetes.io/part-of: nova
+data:
+  NOVA_CITY: "San Francisco"
+  # Origins allowed by CORS; set to your public URL (CloudFront / domain).
+  NOVA_ALLOWED_ORIGINS: "https://nova.example.com"

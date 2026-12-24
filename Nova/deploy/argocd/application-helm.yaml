@@ -1,0 +1,40 @@
+# Deploys the Helm chart. Use this OR application-kustomize.yaml, not both (they manage the same namespace).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: nova-helm
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: nova
+  source:
+    repoURL: https://github.com/KahBrightTech/cognitech-Application-repo.git
+    targetRevision: main
+    path: Nova/deploy/manual/helm/nova
+    helm:
+      releaseName: nova
+      valueFiles:
+        - values.yaml
+      # Pin released image tags here (or in a values override file) for reproducible deploys.
+      parameters:
+        - name: image.backendTag
+          value: nova-backend-latest
+        - name: image.frontendTag
+          value: nova-frontend-latest
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: nova
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 10s
+        factor: 2
+        maxDuration: 3m
