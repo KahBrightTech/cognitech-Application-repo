@@ -1,0 +1,16 @@
+{{- if and .Values.securityGroupPolicy.enabled (gt (len .Values.securityGroupPolicy.securityGroups) 0) }}
+apiVersion: vpcresources.k8s.aws/v1beta1
+kind: SecurityGroupPolicy
+metadata:
+  name: {{ .Values.securityGroupPolicy.name }}
+  namespace: {{ .Values.global.namespace }}
+  labels:
+    {{- include "nova.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app: {{ .Values.global.appLabel }}
+  securityGroups:
+    groupIds:
+      {{- toYaml .Values.securityGroupPolicy.securityGroups | nindent 6 }}
+{{- end }}

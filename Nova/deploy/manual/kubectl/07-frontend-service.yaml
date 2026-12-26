@@ -1,0 +1,19 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: frontend
+  namespace: nova
+  labels:
+    app: nova
+    app.kubernetes.io/part-of: nova
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: nova-0.2.0
+    component: frontend
+spec:
+  type: ClusterIP
+  selector:
+    app: nova
+    component: frontend
+  ports:
+    - port: 80
+      targetPort: 80

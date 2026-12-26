@@ -1,0 +1,19 @@
+{{- if .Values.podDisruptionBudget.enabled }}
+{{- range $component := list .Values.backend .Values.frontend }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $component.name }}
+  namespace: {{ $.Values.global.namespace }}
+  labels:
+    {{- include "nova.labels" $ | nindent 4 }}
+    component: {{ $component.component }}
+spec:
+  minAvailable: {{ $.Values.podDisruptionBudget.minAvailable }}
+  selector:
+    matchLabels:
+      app: {{ $.Values.global.appLabel }}
+      component: {{ $component.component }}
+{{- end }}
+{{- end }}
