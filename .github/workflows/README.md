@@ -67,6 +67,7 @@ Requirements for the app folder itself:
 |---|---|
 | `deploy-littledoctor.yml` | LittleDoctor app pipeline (template for new apps) |
 | `deploy-application-to-ecr.yml` | Generic/reusable engine — manual builds of any folder via `app_dir` + `app_name` inputs; also callable from other workflows (`workflow_call`). Not push-triggered. |
+| `deploy-nova-with-helm.yml` / `deploy-nova-with-kustomize.yml` | Nova EKS deployment (set `EKS_CLUSTER_NAME` in each) |
 | `deploy-application-with-helm.yml` / `deploy-appliocation-with-kubectl.yml` | EKS deployment (separate from image CI) |
 
 ## AWS access

@@ -1,0 +1,14 @@
+# Kustomize overlay used by the deploy-nova-with-kustomize GitHub Actions workflow.
+# The workflow pins image tags with `kustomize edit set image` before applying.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: nova
+resources:
+  - ../../manual/kustomize/base
+images:
+  - name: nova-backend
+    newName: 533267408704.dkr.ecr.us-east-1.amazonaws.com/cdk-hnb659fds-container-assets-533267408704-us-east-1
+    newTag: nova-backend-latest
+  - name: nova-frontend
+    newName: 533267408704.dkr.ecr.us-east-1.amazonaws.com/cdk-hnb659fds-container-assets-533267408704-us-east-1
+    newTag: nova-frontend-latest

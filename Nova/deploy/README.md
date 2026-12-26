@@ -65,6 +65,15 @@ kubectl apply -f deploy/argocd/application-helm.yaml        # pick ONE of these 
 # kubectl apply -f deploy/argocd/application-kubectl.yaml
 ```
 
+## GitHub Actions
+
+Two workflows deploy to EKS using OIDC (no stored keys). Config lives in `github-actions/`:
+
+- `.github/workflows/deploy-nova-with-helm.yml` uses `github-actions/helm/values.yaml` (actions: deploy, cleanup, rollback, uninstall).
+- `.github/workflows/deploy-nova-with-kustomize.yml` uses `github-actions/kustomize/kustomization.yaml` (actions: deploy, diff, rollback, delete).
+
+Both run on pushes to `main` that touch their paths, or manually with optional `backend_tag` / `frontend_tag`. Set `EKS_CLUSTER_NAME` in each workflow before first use. Images are built by `deploy-nova-to-ecr.yml`.
+
 ## CloudFront
 
 Point a CloudFront origin at the Gateway's load balancer DNS name, send `/api/*` with caching disabled and all
