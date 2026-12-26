@@ -1,0 +1,16 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - 00-namespace.yaml
+  - 01-serviceaccount.yaml
+  - 02-configmap.yaml
+  - 03-secretproviderclass.yaml
+  - 04-backend-deployment.yaml
+  - 05-backend-service.yaml
+  - 06-frontend-deployment.yaml
+  - 07-frontend-service.yaml
+  - 08-gateway.yaml
+  - 09-httproute.yaml
+  - 10-hpa.yaml
+  - 11-pdb.yaml
+  - 12-networkpolicy.yaml

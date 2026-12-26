@@ -20,7 +20,6 @@ on:
     branches:
       - main
     paths:
-      - 'Nova/deploy/manual/helm/**'
       - 'Nova/deploy/github-actions/helm/**'
 
   workflow_dispatch:
@@ -66,7 +65,7 @@ env:
   IMAGE_REGISTRY: 533267408704.dkr.ecr.us-east-1.amazonaws.com
   EKS_CLUSTER_NAME: md-preprod-eks-cluster   # 👈 set to your EKS cluster name
   IAM_ROLE: arn:aws:iam::533267408704:role/md-preprod-OIDCGitHubRole-role
-  CHART_PATH: Nova/deploy/manual/helm/nova
+  CHART_PATH: Nova/deploy/github-actions/helm
   DEFAULT_VALUES_FILE: Nova/deploy/github-actions/helm/values.yaml
   RELEASE_NAME: nova
   K8S_NAMESPACE: nova

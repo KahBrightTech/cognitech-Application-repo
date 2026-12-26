@@ -67,10 +67,10 @@ kubectl apply -f deploy/argocd/application-helm.yaml        # pick ONE of these 
 
 ## GitHub Actions
 
-Two workflows deploy to EKS using OIDC (no stored keys). Config lives in `github-actions/`:
+Two workflows deploy to EKS using OIDC (no stored keys). Each has its own self-contained copy of the manifests in `github-actions/` (same layout as LittleDoctor: `Chart.yaml`, `values.yaml`, `templates/`):
 
-- `.github/workflows/deploy-nova-with-helm.yml` uses `github-actions/helm/values.yaml` (actions: deploy, cleanup, rollback, uninstall).
-- `.github/workflows/deploy-nova-with-kustomize.yml` uses `github-actions/kustomize/kustomization.yaml` (actions: deploy, diff, rollback, delete).
+- `.github/workflows/deploy-nova-with-helm.yml` deploys the chart in `github-actions/helm/` (edit `values.yaml` and `templates/` there) (actions: deploy, cleanup, rollback, uninstall).
+- `.github/workflows/deploy-nova-with-kustomize.yml` applies `github-actions/kustomize/overlay` on top of `github-actions/kustomize/base` (actions: deploy, diff, rollback, delete).
 
 Both run on pushes to `main` that touch their paths, or manually with optional `backend_tag` / `frontend_tag`. Set `EKS_CLUSTER_NAME` in each workflow before first use. Images are built by `deploy-nova-to-ecr.yml`.
 
