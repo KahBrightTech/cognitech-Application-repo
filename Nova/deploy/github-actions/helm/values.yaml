@@ -1,0 +1,24 @@
+# Values used by the deploy-nova-with-helm GitHub Actions workflow.
+# Layered on top of Nova/deploy/manual/helm/nova/values.yaml; edit the cluster-specific settings here.
+global:
+  namespace: nova
+
+image:
+  registry: 533267408704.dkr.ecr.us-east-1.amazonaws.com
+  repository: cdk-hnb659fds-container-assets-533267408704-us-east-1
+  pullPolicy: IfNotPresent
+
+backend:
+  image:
+    tag: nova-backend-latest
+
+frontend:
+  image:
+    tag: nova-frontend-latest
+
+config:
+  allowedOrigins: https://nova.example.com
+
+gateway:
+  hostname: nova.example.com
+  className: aws-alb

@@ -1,0 +1,326 @@
+name: deploy-nova-with-helm
+
+# =============================================================================
+# Helm deployment workflow for NOVA on EKS.
+#
+# TRIGGERS
+#   - push to main touching the Helm chart or the GitHub Actions values file
+#   - manual run with optional values file, image tag overrides and an action
+#
+# BEHAVIOR
+#   - push runs always deploy using the default values file
+#   - backend_tag / frontend_tag are optional; when empty the values file controls
+#     the image tags
+#
+# Image build/push is handled separately by deploy-nova-to-ecr.yml.
+# =============================================================================
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'Nova/deploy/manual/helm/**'
+      - 'Nova/deploy/github-actions/helm/**'
+
+  workflow_dispatch:
+    inputs:
+      values_file:
+        description: 'Optional values file relative to the repository root'
+        required: false
+        type: string
+        default: 'Nova/deploy/github-actions/helm/values.yaml'
+
+      backend_tag:
+        description: 'Optional backend ECR image tag. Empty = use the values file setting'
+        required: false
+        type: string
+        default: ''
+
+      frontend_tag:
+        description: 'Optional frontend ECR image tag. Empty = use the values file setting'
+        required: false
+        type: string
+        default: ''
+
+      action:
+        description: 'Deployment action'
+        required: true
+        type: choice
+        options:
+          - deploy
+          - cleanup
+          - rollback
+          - uninstall
+        default: deploy
+
+      dry_run:
+        description: 'Render the Helm deployment without applying it'
+        required: false
+        type: boolean
+        default: false
+
+env:
+  AWS_REGION: us-east-1
+  ECR_REPOSITORY: cdk-hnb659fds-container-assets-533267408704-us-east-1
+  IMAGE_REGISTRY: 533267408704.dkr.ecr.us-east-1.amazonaws.com
+  EKS_CLUSTER_NAME: md-preprod-eks-cluster   # 👈 set to your EKS cluster name
+  IAM_ROLE: arn:aws:iam::533267408704:role/md-preprod-OIDCGitHubRole-role
+  CHART_PATH: Nova/deploy/manual/helm/nova
+  DEFAULT_VALUES_FILE: Nova/deploy/github-actions/helm/values.yaml
+  RELEASE_NAME: nova
+  K8S_NAMESPACE: nova
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  deploy:
+    name: Deploy NOVA with Helm
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Resolve workflow settings
+        id: settings
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          ACTION="deploy"
+          DRY_RUN="false"
+          VALUES_FILE="${DEFAULT_VALUES_FILE}"
+          BACKEND_TAG=""
+          FRONTEND_TAG=""
+
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            ACTION="${{ inputs.action }}"
+            DRY_RUN="${{ inputs.dry_run }}"
+            BACKEND_TAG="${{ inputs.backend_tag }}"
+            FRONTEND_TAG="${{ inputs.frontend_tag }}"
+
+            if [[ -n "${{ inputs.values_file }}" ]]; then
+              VALUES_FILE="${{ inputs.values_file }}"
+            fi
+          fi
+
+          echo "action=${ACTION}" >> "$GITHUB_OUTPUT"
+          echo "dry_run=${DRY_RUN}" >> "$GITHUB_OUTPUT"
+          echo "values_file=${VALUES_FILE}" >> "$GITHUB_OUTPUT"
+          echo "backend_tag=${BACKEND_TAG}" >> "$GITHUB_OUTPUT"
+          echo "frontend_tag=${FRONTEND_TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Validate resolved inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          echo "Chart path: ${CHART_PATH}"
+          echo "Release name: ${RELEASE_NAME}"
+          echo "Namespace: ${K8S_NAMESPACE}"
+          echo "Values file: ${{ steps.settings.outputs.values_file }}"
+          echo "Action: ${{ steps.settings.outputs.action }}"
+
+          if [[ ! -f "${CHART_PATH}/Chart.yaml" ]]; then
+            echo "Chart.yaml was not found at ${CHART_PATH}/Chart.yaml"
+            find . -type f -name Chart.yaml -print || true
+            exit 1
+          fi
+
+          if [[ -n "${{ steps.settings.outputs.values_file }}" && ! -f "${{ steps.settings.outputs.values_file }}" ]]; then
+            echo "Values file was not found: ${{ steps.settings.outputs.values_file }}"
+            exit 1
+          fi
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ env.IAM_ROLE }}
+          role-session-name: GitHubActions-Nova-Helm-${{ github.run_id }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Login to Amazon ECR
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Update kubeconfig
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          aws eks update-kubeconfig \
+            --name "${EKS_CLUSTER_NAME}" \
+            --region "${AWS_REGION}"
+
+      - name: Install Helm
+        uses: azure/setup-helm@v4
+        with:
+          version: latest
+
+      - name: Lint chart
+        if: steps.settings.outputs.action == 'deploy'
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          helm lint "${CHART_PATH}" --values "${{ steps.settings.outputs.values_file }}"
+
+      - name: Verify image tags exist in ECR
+        if: steps.settings.outputs.action == 'deploy'
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          for TAG in "${{ steps.settings.outputs.backend_tag }}" "${{ steps.settings.outputs.frontend_tag }}"; do
+            if [[ -n "${TAG}" ]]; then
+              echo "Checking exact ECR image tag: ${TAG}"
+              aws ecr describe-images \
+                --repository-name "${ECR_REPOSITORY}" \
+                --region "${AWS_REGION}" \
+                --image-ids "imageTag=${TAG}" \
+                >/dev/null
+            fi
+          done
+
+      - name: Deploy with Helm
+        if: steps.settings.outputs.action == 'deploy'
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          HELM_ARGS=(
+            upgrade
+            --install
+            "${RELEASE_NAME}"
+            "${CHART_PATH}"
+            --namespace "${K8S_NAMESPACE}"
+            --create-namespace
+            --set-string "global.namespace=${K8S_NAMESPACE}"
+            --set-string "image.registry=${IMAGE_REGISTRY}"
+            --set-string "image.repository=${ECR_REPOSITORY}"
+            --values "${{ steps.settings.outputs.values_file }}"
+            --wait
+            --timeout 10m
+          )
+
+          if [[ -n "${{ steps.settings.outputs.backend_tag }}" ]]; then
+            echo "Using exact backend image tag override: ${{ steps.settings.outputs.backend_tag }}"
+            HELM_ARGS+=(--set-string "backend.image.tag=${{ steps.settings.outputs.backend_tag }}")
+          fi
+
+          if [[ -n "${{ steps.settings.outputs.frontend_tag }}" ]]; then
+            echo "Using exact frontend image tag override: ${{ steps.settings.outputs.frontend_tag }}"
+            HELM_ARGS+=(--set-string "frontend.image.tag=${{ steps.settings.outputs.frontend_tag }}")
+          fi
+
+          if [[ "${{ steps.settings.outputs.dry_run }}" == "true" ]]; then
+            HELM_ARGS+=(--dry-run --debug)
+          else
+            HELM_ARGS+=(--rollback-on-failure)
+          fi
+
+          helm "${HELM_ARGS[@]}"
+
+      - name: Cleanup stuck Helm release metadata
+        if: steps.settings.outputs.action == 'cleanup'
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          APP_SELECTOR="app=nova"
+          KINDS="deployment,replicaset,pod,service,gateway,httproute,horizontalpodautoscaler,poddisruptionbudget,networkpolicy"
+
+          kubectl get ${KINDS} --namespace "${K8S_NAMESPACE}" -l "${APP_SELECTOR}" || true
+
+          kubectl delete ${KINDS} \
+            --namespace "${K8S_NAMESPACE}" \
+            -l "${APP_SELECTOR}" \
+            --ignore-not-found \
+            --wait=true \
+            || true
+
+          if kubectl api-resources | grep -q '^secretproviderclasses[[:space:]]'; then
+            kubectl delete secretproviderclass \
+              --namespace "${K8S_NAMESPACE}" \
+              -l "${APP_SELECTOR}" \
+              --ignore-not-found \
+              || true
+          fi
+
+          mapfile -t RELEASE_SECRETS < <(
+            kubectl get secrets \
+              --namespace "${K8S_NAMESPACE}" \
+              -l "owner=helm,name=${RELEASE_NAME}" \
+              -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' | sort -V
+          )
+
+          if [[ ${#RELEASE_SECRETS[@]} -eq 0 ]]; then
+            echo "No Helm release secrets found for ${RELEASE_NAME} in ${K8S_NAMESPACE}. Workload cleanup is complete."
+            exit 0
+          fi
+
+          echo "Deleting Helm release secrets for ${RELEASE_NAME}:"
+          printf ' - %s\n' "${RELEASE_SECRETS[@]}"
+
+          kubectl delete secret --namespace "${K8S_NAMESPACE}" "${RELEASE_SECRETS[@]}"
+
+      - name: Rollback release
+        if: steps.settings.outputs.action == 'rollback'
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          helm rollback "${RELEASE_NAME}" --namespace "${K8S_NAMESPACE}" --wait --timeout 10m
+
+      - name: Uninstall release
+        if: steps.settings.outputs.action == 'uninstall'
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          helm uninstall "${RELEASE_NAME}" --namespace "${K8S_NAMESPACE}" --wait --timeout 10m
+
+      - name: Verify deployment
+        if: steps.settings.outputs.action == 'deploy' && steps.settings.outputs.dry_run == 'false'
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          helm status "${RELEASE_NAME}" --namespace "${K8S_NAMESPACE}"
+          kubectl get pods --namespace "${K8S_NAMESPACE}" -o wide
+          kubectl get services --namespace "${K8S_NAMESPACE}"
+          kubectl get gateway,httproute --namespace "${K8S_NAMESPACE}" || true
+
+      - name: Verify cleanup
+        if: steps.settings.outputs.action == 'cleanup'
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if helm status "${RELEASE_NAME}" --namespace "${K8S_NAMESPACE}" >/dev/null 2>&1; then
+            echo "Helm still reports a release named ${RELEASE_NAME}."
+            exit 1
+          fi
+
+          kubectl get secrets --namespace "${K8S_NAMESPACE}" -l "owner=helm,name=${RELEASE_NAME}"
+
+      - name: Summary
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "## NOVA Helm ${{ steps.settings.outputs.action }}"
+            echo
+            echo "| Field | Value |"
+            echo "|---|---|"
+            echo "| Release | \`${RELEASE_NAME}\` |"
+            echo "| Namespace | \`${K8S_NAMESPACE}\` |"
+            echo "| Chart | \`${CHART_PATH}\` |"
+            echo "| Values file | \`${{ steps.settings.outputs.values_file }}\` |"
+            echo "| ECR repository | \`${ECR_REPOSITORY}\` |"
+            echo "| Cluster | \`${EKS_CLUSTER_NAME}\` |"
+            echo "| Backend tag override | \`${{ steps.settings.outputs.backend_tag || '(using values file)' }}\` |"
+            echo "| Frontend tag override | \`${{ steps.settings.outputs.frontend_tag || '(using values file)' }}\` |"
+          } >> "${GITHUB_STEP_SUMMARY}"

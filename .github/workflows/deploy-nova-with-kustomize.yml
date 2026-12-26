@@ -1,0 +1,272 @@
+name: deploy-nova-with-kustomize
+
+# =============================================================================
+# Kustomize deployment workflow for NOVA on EKS.
+#
+# TRIGGERS
+#   - push to main touching the Kustomize base or the GitHub Actions overlay
+#   - manual run with optional image tag overrides and an action
+#
+# BEHAVIOR
+#   - push runs always apply the overlay with the tags it declares
+#   - backend_tag / frontend_tag are optional; when set they are pinned into the
+#     overlay (in the CI workspace only) with `kustomize edit set image`
+#
+# Image build/push is handled separately by deploy-nova-to-ecr.yml.
+# =============================================================================
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'Nova/deploy/manual/kustomize/**'
+      - 'Nova/deploy/github-actions/kustomize/**'
+
+  workflow_dispatch:
+    inputs:
+      backend_tag:
+        description: 'Optional backend ECR image tag. Empty = use the overlay setting'
+        required: false
+        type: string
+        default: ''
+
+      frontend_tag:
+        description: 'Optional frontend ECR image tag. Empty = use the overlay setting'
+        required: false
+        type: string
+        default: ''
+
+      action:
+        description: 'Deployment action'
+        required: true
+        type: choice
+        options:
+          - deploy
+          - diff
+          - rollback
+          - delete
+        default: deploy
+
+      dry_run:
+        description: 'Validate against the cluster (server-side dry run) without applying'
+        required: false
+        type: boolean
+        default: false
+
+env:
+  AWS_REGION: us-east-1
+  ECR_REPOSITORY: cdk-hnb659fds-container-assets-533267408704-us-east-1
+  IMAGE_REGISTRY: 533267408704.dkr.ecr.us-east-1.amazonaws.com
+  EKS_CLUSTER_NAME: md-preprod-eks-cluster   # 👈 set to your EKS cluster name
+  IAM_ROLE: arn:aws:iam::533267408704:role/md-preprod-OIDCGitHubRole-role
+  OVERLAY_PATH: Nova/deploy/github-actions/kustomize
+  K8S_NAMESPACE: nova
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  deploy:
+    name: Deploy NOVA with Kustomize
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Resolve workflow settings
+        id: settings
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          ACTION="deploy"
+          DRY_RUN="false"
+          BACKEND_TAG=""
+          FRONTEND_TAG=""
+
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            ACTION="${{ inputs.action }}"
+            DRY_RUN="${{ inputs.dry_run }}"
+            BACKEND_TAG="${{ inputs.backend_tag }}"
+            FRONTEND_TAG="${{ inputs.frontend_tag }}"
+          fi
+
+          echo "action=${ACTION}" >> "$GITHUB_OUTPUT"
+          echo "dry_run=${DRY_RUN}" >> "$GITHUB_OUTPUT"
+          echo "backend_tag=${BACKEND_TAG}" >> "$GITHUB_OUTPUT"
+          echo "frontend_tag=${FRONTEND_TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Validate resolved inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          echo "Overlay path: ${OVERLAY_PATH}"
+          echo "Namespace: ${K8S_NAMESPACE}"
+          echo "Action: ${{ steps.settings.outputs.action }}"
+
+          if [[ ! -f "${OVERLAY_PATH}/kustomization.yaml" ]]; then
+            echo "kustomization.yaml was not found at ${OVERLAY_PATH}"
+            find . -type f -name kustomization.yaml -print || true
+            exit 1
+          fi
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ env.IAM_ROLE }}
+          role-session-name: GitHubActions-Nova-Kustomize-${{ github.run_id }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Login to Amazon ECR
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Update kubeconfig
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          aws eks update-kubeconfig \
+            --name "${EKS_CLUSTER_NAME}" \
+            --region "${AWS_REGION}"
+
+      - name: Install kubectl
+        uses: azure/setup-kubectl@v4
+
+      - name: Install Kustomize
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          curl -fsSL "https://raw.githubusercontent.com/kubernetes-sigs/kustomize/master/hack/install_kustomize.sh" | bash
+          sudo mv kustomize /usr/local/bin/kustomize
+          kustomize version
+
+      - name: Verify image tags exist in ECR
+        if: steps.settings.outputs.action == 'deploy'
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          for TAG in "${{ steps.settings.outputs.backend_tag }}" "${{ steps.settings.outputs.frontend_tag }}"; do
+            if [[ -n "${TAG}" ]]; then
+              echo "Checking exact ECR image tag: ${TAG}"
+              aws ecr describe-images \
+                --repository-name "${ECR_REPOSITORY}" \
+                --region "${AWS_REGION}" \
+                --image-ids "imageTag=${TAG}" \
+                >/dev/null
+            fi
+          done
+
+      - name: Pin image tags
+        if: steps.settings.outputs.action == 'deploy' || steps.settings.outputs.action == 'diff'
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          cd "${OVERLAY_PATH}"
+
+          if [[ -n "${{ steps.settings.outputs.backend_tag }}" ]]; then
+            kustomize edit set image "nova-backend=${IMAGE_REGISTRY}/${ECR_REPOSITORY}:${{ steps.settings.outputs.backend_tag }}"
+          fi
+
+          if [[ -n "${{ steps.settings.outputs.frontend_tag }}" ]]; then
+            kustomize edit set image "nova-frontend=${IMAGE_REGISTRY}/${ECR_REPOSITORY}:${{ steps.settings.outputs.frontend_tag }}"
+          fi
+
+      - name: Render manifests
+        if: steps.settings.outputs.action == 'deploy' || steps.settings.outputs.action == 'diff'
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          kustomize build "${OVERLAY_PATH}" > rendered.yaml
+          echo "Rendered $(grep -c '^kind:' rendered.yaml) resources"
+
+      - name: Diff against cluster
+        if: steps.settings.outputs.action == 'diff'
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          # kubectl diff exits 1 when there are differences, which is expected here.
+          kubectl diff -f rendered.yaml || [[ $? -eq 1 ]]
+
+      - name: Deploy with Kustomize
+        if: steps.settings.outputs.action == 'deploy'
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if [[ "${{ steps.settings.outputs.dry_run }}" == "true" ]]; then
+            kubectl apply --server-side --dry-run=server -f rendered.yaml
+          else
+            kubectl apply --server-side --force-conflicts -f rendered.yaml
+          fi
+
+      - name: Wait for rollout
+        if: steps.settings.outputs.action == 'deploy' && steps.settings.outputs.dry_run == 'false'
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          for DEPLOY in backend frontend; do
+            kubectl rollout status "deployment/${DEPLOY}" \
+              --namespace "${K8S_NAMESPACE}" \
+              --timeout=10m \
+              || {
+                echo "Rollout of ${DEPLOY} failed; rolling back"
+                kubectl rollout undo "deployment/${DEPLOY}" --namespace "${K8S_NAMESPACE}"
+                exit 1
+              }
+          done
+
+      - name: Rollback deployments
+        if: steps.settings.outputs.action == 'rollback'
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          for DEPLOY in backend frontend; do
+            kubectl rollout undo "deployment/${DEPLOY}" --namespace "${K8S_NAMESPACE}"
+            kubectl rollout status "deployment/${DEPLOY}" --namespace "${K8S_NAMESPACE}" --timeout=10m
+          done
+
+      - name: Delete resources
+        if: steps.settings.outputs.action == 'delete'
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          kustomize build "${OVERLAY_PATH}" | kubectl delete --ignore-not-found --wait=true -f -
+
+      - name: Verify deployment
+        if: steps.settings.outputs.action == 'deploy' && steps.settings.outputs.dry_run == 'false'
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          kubectl get pods --namespace "${K8S_NAMESPACE}" -o wide
+          kubectl get services --namespace "${K8S_NAMESPACE}"
+          kubectl get gateway,httproute --namespace "${K8S_NAMESPACE}" || true
+
+      - name: Summary
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "## NOVA Kustomize ${{ steps.settings.outputs.action }}"
+            echo
+            echo "| Field | Value |"
+            echo "|---|---|"
+            echo "| Overlay | \`${OVERLAY_PATH}\` |"
+            echo "| Namespace | \`${K8S_NAMESPACE}\` |"
+            echo "| ECR repository | \`${ECR_REPOSITORY}\` |"
+            echo "| Cluster | \`${EKS_CLUSTER_NAME}\` |"
+            echo "| Backend tag override | \`${{ steps.settings.outputs.backend_tag || '(using overlay)' }}\` |"
+            echo "| Frontend tag override | \`${{ steps.settings.outputs.frontend_tag || '(using overlay)' }}\` |"
+          } >> "${GITHUB_STEP_SUMMARY}"
