@@ -29,7 +29,6 @@ spec:
         namespace: "{{namespace}}"
       syncPolicy:
         syncOptions:
-          - CreateNamespace=true
           - ServerSideApply=true
   templatePatch: |
     {{- if eq .autoSync "true" }}

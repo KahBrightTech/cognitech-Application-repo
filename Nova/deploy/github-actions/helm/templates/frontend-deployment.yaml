@@ -20,7 +20,7 @@ spec:
         app: {{ .Values.global.appLabel }}
         component: {{ .Values.frontend.component }}
     spec:
-      serviceAccountName: {{ include "nova.frontendServiceAccountName" . }}
+      serviceAccountName: {{ .Values.frontend.serviceAccountName }}
       {{- with .Values.frontend.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}

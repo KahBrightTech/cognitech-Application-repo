@@ -11,11 +11,6 @@ images:
     newName: 533267408704.dkr.ecr.us-east-1.amazonaws.com/cdk-hnb659fds-container-assets-533267408704-us-east-1
     newTag: nova-frontend-latest
 patches:
-  - target: {kind: Namespace, name: nova}
-    patch: |-
-      - op: replace
-        path: /metadata/name
-        value: nova-dev
   - target: {kind: HorizontalPodAutoscaler}
     patch: |-
       - op: replace

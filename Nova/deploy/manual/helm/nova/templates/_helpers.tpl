@@ -22,25 +22,3 @@ Name of the SecretProviderClass used to read the backend secret from AWS Secrets
 {{- define "nova.backendSecretProviderClassName" -}}
 {{- .Values.backendSecret.secretManager.secretProviderClassName | default (printf "%s-secrets" .Values.backend.name) -}}
 {{- end -}}
-
-{{/*
-ServiceAccount name used by the backend pod.
-*/}}
-{{- define "nova.backendServiceAccountName" -}}
-{{- if .Values.backend.serviceAccount.create -}}
-{{- .Values.backend.serviceAccount.name | default .Values.backend.name -}}
-{{- else -}}
-{{- required "backend.serviceAccount.name is required when backend.serviceAccount.create=false" .Values.backend.serviceAccount.name -}}
-{{- end -}}
-{{- end -}}
-
-{{/*
-ServiceAccount name used by the frontend pod.
-*/}}
-{{- define "nova.frontendServiceAccountName" -}}
-{{- if .Values.frontend.serviceAccount.create -}}
-{{- .Values.frontend.serviceAccount.name | default .Values.frontend.name -}}
-{{- else -}}
-{{- required "frontend.serviceAccount.name is required when frontend.serviceAccount.create=false" .Values.frontend.serviceAccount.name -}}
-{{- end -}}
-{{- end -}}

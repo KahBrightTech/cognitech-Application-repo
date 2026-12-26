@@ -28,7 +28,7 @@ spec:
         checksum/backend-secret-provider: {{ include (print $.Template.BasePath "/secretproviderclass.yaml") . | sha256sum }}
         {{- end }}
     spec:
-      serviceAccountName: {{ include "nova.backendServiceAccountName" . }}
+      serviceAccountName: {{ .Values.backend.serviceAccountName }}
       {{- with .Values.backend.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}

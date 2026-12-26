@@ -20,6 +20,7 @@ spec:
         app: nova
         component: frontend
     spec:
+      # ServiceAccount is created outside these manifests (AWS CDK / Terraform); placeholder name
       serviceAccountName: default
       topologySpreadConstraints:
         - labelSelector:

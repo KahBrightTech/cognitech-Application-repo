@@ -55,13 +55,8 @@ backend:
     limits:
       cpu: 500m
       memory: 512Mi
-  serviceAccount:
-    create: true
-    name: nova-backend
-    automount: false
-    annotations:
-      # IRSA role. For EKS Pod Identity leave empty and create a pod identity association.
-      eks.amazonaws.com/role-arn: arn:aws:iam::533267408704:role/nova-backend-irsa
+  # Created outside this chart (AWS CDK / Terraform). Placeholder name; set to the real ServiceAccount.
+  serviceAccountName: nova-backend
   podSecurityContext:
     runAsNonRoot: true
     fsGroup: 10001
@@ -120,11 +115,8 @@ frontend:
     limits:
       cpu: 200m
       memory: 256Mi
-  serviceAccount:
-    create: false
-    name: default
-    automount: false
-    annotations: {}
+  # Created outside this chart (AWS CDK / Terraform). Placeholder name; set to the real ServiceAccount.
+  serviceAccountName: default
   podSecurityContext:
     seccompProfile:
       type: RuntimeDefault

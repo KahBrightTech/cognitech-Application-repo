@@ -4,6 +4,11 @@ Three equivalent ways to deploy NOVA, plus Argo CD definitions. All of them crea
 backend + frontend Deployments/Services, a Gateway API `Gateway` + `HTTPRoute`, a `SecretProviderClass`
 (AWS Secrets Manager), ServiceAccount (IRSA), ConfigMap, HPAs, PDBs and NetworkPolicies.
 
+The **namespace and ServiceAccount are not created here**. They are provisioned by AWS CDK
+(cognitech-AWS-CDK-repo/deployments) or Terraform. The manifests only reference them by name
+(
+ova namespace, ackend.serviceAccountName / rontend.serviceAccountName) as placeholders.
+
 ```text
 deploy/
 ├── manual/
@@ -19,12 +24,12 @@ deploy/
    (AWS Load Balancer Controller with Gateway API enabled); change it to your GatewayClass.
 2. **Secrets Store CSI Driver** and the **AWS provider (ASCP)**, with `syncSecret.enabled=true`.
 3. **IAM role for the backend** (IRSA or Pod Identity) allowing `secretsmanager:GetSecretValue` on the secret.
-   Update the role ARN in the ServiceAccount (`eks.amazonaws.com/role-arn`).
+   Attach the role to the ServiceAccount in CDK/Terraform (`eks.amazonaws.com/role-arn`).
 4. **Secrets Manager secret** `nova/backend` holding JSON, e.g. `{"API_KEY": "..."}`.
 5. Nodes can pull from the ECR repository used by the CI workflow
    (`nova-backend-<tag>` / `nova-frontend-<tag>`).
 
-Placeholders to edit: host `nova.example.com`, IRSA role ARN, secret name/region, image tags.
+Placeholders to edit: namespace, ServiceAccount names, host `nova.example.com`, IRSA role ARN, secret name/region, image tags.
 
 The frontend nginx proxies `/api` to `http://backend:8000`, so the backend Service must stay named `backend`.
 The HTTPRoute also routes `/api` straight to the backend.
@@ -45,7 +50,7 @@ kubectl apply -k deploy/manual/kustomize/overlays/prod   # namespace nova, pinne
 ## Helm
 
 ```powershell
-helm upgrade --install nova deploy/manual/helm/nova -n nova --create-namespace `
+helm upgrade --install nova deploy/manual/helm/nova -n nova `
   --set gateway.hostname=nova.example.com --set config.allowedOrigins=https://nova.example.com
 ```
 

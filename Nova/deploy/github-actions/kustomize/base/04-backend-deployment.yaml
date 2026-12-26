@@ -23,6 +23,7 @@ spec:
         checksum/config: 4631b3d1535ed683e0f02bae23d9e425ba8fa10045c02ccd9b213f36c1c77f9c
         checksum/backend-secret-provider: a74d1df305380a93652968aaa7a2f432ddc922782403430b3cbc3f39f896041f
     spec:
+      # ServiceAccount is created outside these manifests (AWS CDK / Terraform); placeholder name
       serviceAccountName: nova-backend
       topologySpreadConstraints:
         - labelSelector:
