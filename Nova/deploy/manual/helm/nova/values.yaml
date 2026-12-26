@@ -1,55 +1,196 @@
+global:
+  namespace: nova
+  appLabel: nova
+
 image:
-  repository: 533267408704.dkr.ecr.us-east-1.amazonaws.com/cdk-hnb659fds-container-assets-533267408704-us-east-1
-  backendTag: nova-backend-latest
-  frontendTag: nova-frontend-latest
+  registry: 533267408704.dkr.ecr.us-east-1.amazonaws.com
+  repository: cdk-hnb659fds-container-assets-533267408704-us-east-1
   pullPolicy: Always
 
-# Public hostname served by the Gateway (e.g. your CloudFront alias or the ALB DNS name).
-host: nova.example.com
-
+# Runtime configuration consumed by the backend via envFrom.
 config:
   city: San Francisco
   allowedOrigins: https://nova.example.com
 
-serviceAccount:
-  name: nova-backend
-  annotations:
-    # IRSA role. For EKS Pod Identity leave this empty and create a pod identity association.
-    eks.amazonaws.com/role-arn: arn:aws:iam::533267408704:role/nova-backend-irsa
-
-secrets:
-  enabled: true
-  region: us-east-1
-  secretName: nova/backend   # Secrets Manager secret holding a JSON object like {"API_KEY": "..."}
-  jsonKey: API_KEY
-
-gateway:
-  enabled: true
-  className: aws-alb         # GatewayClass installed on the cluster
-  name: nova-gateway
-  create: true               # false = attach the HTTPRoute to an existing shared Gateway
-  parentNamespace: ""        # namespace of the shared Gateway when create=false
+# Backend secret (API key). Sourced from AWS Secrets Manager through the Secrets Store CSI driver,
+# or from existingSecret, or created from apiKey when both are unset.
+backendSecret:
+  existingSecret: ""
+  apiKey: ""
+  secretManager:
+    enabled: true
+    secretName: nova/backend      # Secrets Manager secret holding JSON like {"API_KEY": "..."}
+    objectType: secretsmanager
+    region: us-east-1
+    secretProviderClassName: ""
 
 backend:
-  replicas: 2
+  name: backend                   # nginx proxies /api to http://backend:8000, keep this name
+  component: backend
+  replicaCount: 2
+  image:
+    tag: nova-backend-latest
+  containerPort: 8000
+  service:
+    type: ClusterIP
+    port: 8000
+    targetPort: 8000
+  probes:
+    startup:
+      path: /api/health
+      periodSeconds: 5
+      failureThreshold: 12
+    readiness:
+      path: /api/health
+      initialDelaySeconds: 5
+      periodSeconds: 10
+    liveness:
+      path: /api/health
+      initialDelaySeconds: 15
+      periodSeconds: 20
   resources:
-    requests: {cpu: 100m, memory: 128Mi}
-    limits: {memory: 512Mi}
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+  serviceAccount:
+    create: true
+    name: nova-backend
+    automount: false
+    annotations:
+      # IRSA role. For EKS Pod Identity leave empty and create a pod identity association.
+      eks.amazonaws.com/role-arn: arn:aws:iam::533267408704:role/nova-backend-irsa
+  podSecurityContext:
+    runAsNonRoot: true
+    fsGroup: 10001
+    seccompProfile:
+      type: RuntimeDefault
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  topologySpreadConstraints:
+  - maxSkew: 1
+    topologyKey: topology.kubernetes.io/zone
+    whenUnsatisfiable: ScheduleAnyway
+    labelSelector:
+      matchLabels:
+        app: nova
+        component: backend
+  - maxSkew: 1
+    topologyKey: kubernetes.io/hostname
+    whenUnsatisfiable: ScheduleAnyway
+    labelSelector:
+      matchLabels:
+        app: nova
+        component: backend
+  containerSecurityContext:
+    runAsUser: 10001
+    runAsGroup: 10001
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities:
+      drop: [ "ALL" ]
 
 frontend:
-  replicas: 2
+  name: frontend
+  component: frontend
+  replicaCount: 2
+  image:
+    tag: nova-frontend-latest
+  containerPort: 80
+  service:
+    type: ClusterIP
+    port: 80
+    targetPort: 80
+  probes:
+    readiness:
+      path: /
+      initialDelaySeconds: 5
+      periodSeconds: 10
+    liveness:
+      path: /
+      initialDelaySeconds: 10
+      periodSeconds: 20
   resources:
-    requests: {cpu: 50m, memory: 64Mi}
-    limits: {memory: 256Mi}
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 200m
+      memory: 256Mi
+  serviceAccount:
+    create: false
+    name: default
+    automount: false
+    annotations: {}
+  podSecurityContext:
+    seccompProfile:
+      type: RuntimeDefault
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  topologySpreadConstraints:
+  - maxSkew: 1
+    topologyKey: topology.kubernetes.io/zone
+    whenUnsatisfiable: ScheduleAnyway
+    labelSelector:
+      matchLabels:
+        app: nova
+        component: frontend
+  - maxSkew: 1
+    topologyKey: kubernetes.io/hostname
+    whenUnsatisfiable: ScheduleAnyway
+    labelSelector:
+      matchLabels:
+        app: nova
+        component: frontend
+  # The stock nginx image starts as root and binds port 80, so the root filesystem stays writable.
+  containerSecurityContext:
+    allowPrivilegeEscalation: false
 
+# HorizontalPodAutoscalers (one per component).
 autoscaling:
   enabled: true
-  backend: {min: 2, max: 6, cpu: 70}
-  frontend: {min: 2, max: 4, cpu: 70}
+  backend:
+    minReplicas: 2
+    maxReplicas: 6
+    targetCPUUtilizationPercentage: 70
+  frontend:
+    minReplicas: 2
+    maxReplicas: 4
+    targetCPUUtilizationPercentage: 70
 
-pdb:
+podDisruptionBudget:
   enabled: true
   minAvailable: 1
 
 networkPolicy:
   enabled: true
+  # ingressNamespaces:
+  # - gateway-system
+  ingressCidrs:
+  - 0.0.0.0/0
+
+# Gateway API. Set gateway.create=false to attach the HTTPRoute to an existing shared Gateway.
+gateway:
+  enabled: true
+  create: true
+  name: nova-gateway
+  className: aws-alb
+  parentNamespace: ""
+  annotations: {}
+  hostname: "nova.example.com"
+  listenerPort: 80
+
+httpRoute:
+  name: nova
+  annotations: {}
+  apiPath: /api
+  webPath: /
+
+securityGroupPolicy:
+  enabled: false
+  name: nova-pod-sgp
+  securityGroups: [ "sg-0123456789abcdef0" ]

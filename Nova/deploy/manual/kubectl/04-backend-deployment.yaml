@@ -1,0 +1,110 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend
+  namespace: nova
+  labels:
+    app: nova
+    app.kubernetes.io/part-of: nova
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: nova-0.2.0
+    component: backend
+spec:
+  selector:
+    matchLabels:
+      app: nova
+      component: backend
+  template:
+    metadata:
+      labels:
+        app: nova
+        component: backend
+      annotations:
+        checksum/config: 4631b3d1535ed683e0f02bae23d9e425ba8fa10045c02ccd9b213f36c1c77f9c
+        checksum/backend-secret-provider: a74d1df305380a93652968aaa7a2f432ddc922782403430b3cbc3f39f896041f
+    spec:
+      serviceAccountName: nova-backend
+      topologySpreadConstraints:
+        - labelSelector:
+            matchLabels:
+              app: nova
+              component: backend
+          maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+        - labelSelector:
+            matchLabels:
+              app: nova
+              component: backend
+          maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+      securityContext:
+        fsGroup: 10001
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: backend
+          image: "533267408704.dkr.ecr.us-east-1.amazonaws.com/cdk-hnb659fds-container-assets-533267408704-us-east-1:nova-backend-latest"
+          imagePullPolicy: Always
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+              - ALL
+            readOnlyRootFilesystem: true
+            runAsGroup: 10001
+            runAsUser: 10001
+          ports:
+            - name: http
+              containerPort: 8000
+          envFrom:
+            - configMapRef:
+                name: backend-config
+          env:
+            - name: API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: backend-secrets
+                  key: API_KEY
+          startupProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            periodSeconds: 5
+            failureThreshold: 12
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          resources:
+            limits:
+              cpu: 500m
+              memory: 512Mi
+            requests:
+              cpu: 100m
+              memory: 128Mi
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: backend-secrets
+              mountPath: /mnt/secrets
+              readOnly: true
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: backend-secrets
+          csi:
+            driver: secrets-store.csi.k8s.io
+            readOnly: true
+            volumeAttributes:
+              secretProviderClass: "backend-secrets"

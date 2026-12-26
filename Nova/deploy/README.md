@@ -46,8 +46,13 @@ kubectl apply -k deploy/manual/kustomize/overlays/prod   # namespace nova, pinne
 
 ```powershell
 helm upgrade --install nova deploy/manual/helm/nova -n nova --create-namespace `
-  --set host=nova.example.com --set config.allowedOrigins=https://nova.example.com
+  --set gateway.hostname=nova.example.com --set config.allowedOrigins=https://nova.example.com
 ```
+
+The chart follows the layout of `LittleDoctorUpdate/little-doctor-academy/helm`: one template per resource,
+`global.namespace`/`global.appLabel`, `app`/`component` labels, `image.registry/repository` + per-component tag,
+configurable probes, security contexts, topology spread, HPA, PDB, NetworkPolicy and optional SecurityGroupPolicy.
+`kubectl/` and `kustomize/base` are rendered from this chart (`helm template`), so keep them in sync.
 
 Use an existing shared Gateway instead of creating one: `--set gateway.create=false --set gateway.name=<name> --set gateway.parentNamespace=<ns>`.
 

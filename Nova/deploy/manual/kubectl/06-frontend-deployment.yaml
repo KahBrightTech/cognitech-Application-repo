@@ -1,0 +1,69 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frontend
+  namespace: nova
+  labels:
+    app: nova
+    app.kubernetes.io/part-of: nova
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: nova-0.2.0
+    component: frontend
+spec:
+  selector:
+    matchLabels:
+      app: nova
+      component: frontend
+  template:
+    metadata:
+      labels:
+        app: nova
+        component: frontend
+    spec:
+      serviceAccountName: default
+      topologySpreadConstraints:
+        - labelSelector:
+            matchLabels:
+              app: nova
+              component: frontend
+          maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+        - labelSelector:
+            matchLabels:
+              app: nova
+              component: frontend
+          maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: frontend
+          image: "533267408704.dkr.ecr.us-east-1.amazonaws.com/cdk-hnb659fds-container-assets-533267408704-us-east-1:nova-frontend-latest"
+          imagePullPolicy: Always
+          securityContext:
+            allowPrivilegeEscalation: false
+          ports:
+            - name: http
+              containerPort: 80
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          resources:
+            limits:
+              cpu: 200m
+              memory: 256Mi
+            requests:
+              cpu: 50m
+              memory: 64Mi

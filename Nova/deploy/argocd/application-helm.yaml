@@ -18,9 +18,9 @@ spec:
         - values.yaml
       # Pin released image tags here (or in a values override file) for reproducible deploys.
       parameters:
-        - name: image.backendTag
+        - name: backend.image.tag
           value: nova-backend-latest
-        - name: image.frontendTag
+        - name: frontend.image.tag
           value: nova-frontend-latest
   destination:
     server: https://kubernetes.default.svc

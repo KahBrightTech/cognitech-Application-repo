@@ -1,0 +1,90 @@
+# Frontend: accepts traffic from the gateway, may call the backend, DNS and web egress.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: frontend
+  namespace: nova
+  labels:
+    app: nova
+    app.kubernetes.io/part-of: nova
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: nova-0.2.0
+    component: frontend
+spec:
+  podSelector:
+    matchLabels:
+      app: nova
+      component: frontend
+  policyTypes: ["Ingress", "Egress"]
+  ingress:
+    - from:
+        - ipBlock:
+            cidr: "0.0.0.0/0"
+      ports:
+        - protocol: TCP
+          port: 80
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to:
+        - podSelector:
+            matchLabels:
+              app: nova
+              component: backend
+      ports:
+        - protocol: TCP
+          port: 8000
+---
+# Backend: accepts traffic from the frontend and the gateway; DNS, AWS API and web egress.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: backend
+  namespace: nova
+  labels:
+    app: nova
+    app.kubernetes.io/part-of: nova
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: nova-0.2.0
+    component: backend
+spec:
+  podSelector:
+    matchLabels:
+      app: nova
+      component: backend
+  policyTypes: ["Ingress", "Egress"]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: nova
+              component: frontend
+        - ipBlock:
+            cidr: "0.0.0.0/0"
+      ports:
+        - protocol: TCP
+          port: 8000
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    # Secrets Manager / Bedrock and other outbound API calls.
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+      ports:
+        - protocol: TCP
+          port: 443
