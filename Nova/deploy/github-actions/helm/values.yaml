@@ -19,7 +19,7 @@ backendSecret:
   apiKey: ""
   secretManager:
     enabled: true
-    secretName: nova/backend      # Secrets Manager secret holding JSON like {"API_KEY": "..."}
+    secretName: md-preproduction-use1-dev-awx-saml-sp      # Secrets Manager secret holding JSON like {"API_KEY": "..."}
     objectType: secretsmanager
     region: us-east-1
     secretProviderClassName: ""

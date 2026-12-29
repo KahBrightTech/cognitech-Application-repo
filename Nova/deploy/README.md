@@ -25,7 +25,7 @@ deploy/
 2. **Secrets Store CSI Driver** and the **AWS provider (ASCP)**, with `syncSecret.enabled=true`.
 3. **IAM role for the backend** (IRSA or Pod Identity) allowing `secretsmanager:GetSecretValue` on the secret.
    Attach the role to the ServiceAccount in CDK/Terraform (`eks.amazonaws.com/role-arn`).
-4. **Secrets Manager secret** `nova/backend` holding JSON, e.g. `{"API_KEY": "..."}`.
+4. **Secrets Manager secret** `md-preproduction-use1-dev-awx-saml-sp` holding JSON, e.g. `{"API_KEY": "..."}`.
 5. Nodes can pull from the ECR repository used by the CI workflow
    (`nova-backend-<tag>` / `nova-frontend-<tag>`).
 
